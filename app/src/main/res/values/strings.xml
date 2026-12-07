@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">AV Sync Player</string>
+    <string name="url_hint">الصق رابط الفيديو هنا</string>
+    <string name="go">فتح</string>
+    <string name="reset">إعادة ضبط</string>
+    <string name="mode_none">بدون تعديل</string>
+    <string name="mode_audio">تأخير الصوت (الصوت كان سابق)</string>
+    <string name="mode_video">تأخير الصورة (الصورة كانت سابقة)</string>
+</resources>
