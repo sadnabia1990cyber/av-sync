@@ -32,6 +32,7 @@ class MainActivity : AppCompatActivity() {
         private const val PREFS = "avsync"
         private const val KEY_VALUE = "value"
         private const val KEY_PANEL = "panel_visible"
+        private const val SPLASH_MS = 5000L
     }
 
     private lateinit var root: FrameLayout
@@ -42,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var modeText: TextView
     private lateinit var panel: View
     private lateinit var toggleButton: Button
+    private lateinit var splash: View
     private lateinit var prefs: SharedPreferences
     private lateinit var jsSource: String
 
@@ -68,6 +70,8 @@ class MainActivity : AppCompatActivity() {
         modeText = findViewById(R.id.modeText)
         panel = findViewById(R.id.panel)
         toggleButton = findViewById(R.id.toggleButton)
+        splash = findViewById(R.id.splash)
+        showSplash(savedInstanceState == null)
 
         setupWebView()
         setupControls()
@@ -246,6 +250,19 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.p1000).setOnClickListener { setValue(value + 1000) }
         findViewById<Button>(R.id.p5000).setOnClickListener { setValue(value + 5000) }
         findViewById<Button>(R.id.resetButton).setOnClickListener { setValue(0) }
+    }
+
+    // شاشة "تم صنع التطبيق بواسطة..." لمدة 5 ثواني عند فتح التطبيق
+    private fun showSplash(show: Boolean) {
+        if (!show) {
+            splash.visibility = View.GONE
+            return
+        }
+        splash.postDelayed({
+            splash.animate().alpha(0f).setDuration(400).withEndAction {
+                splash.visibility = View.GONE
+            }.start()
+        }, SPLASH_MS)
     }
 
     private fun setPanelVisible(visible: Boolean) {

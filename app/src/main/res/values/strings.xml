@@ -8,4 +8,6 @@
     <string name="mode_video">تأخير الصورة (الصورة كانت سابقة)</string>
     <string name="hide_panel">▼ إخفاء أدوات التظبيط</string>
     <string name="show_panel">▲ إظهار أدوات التظبيط</string>
+    <string name="splash_made_by">تم صنع التطبيق بواسطة</string>
+    <string name="splash_author" translatable="false">Mohamed Elsayed</string>
 </resources>
