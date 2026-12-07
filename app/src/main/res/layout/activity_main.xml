@@ -77,8 +77,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layoutDirection="ltr"
-                android:max="8000"
-                android:progress="3000" />
+                android:max="25000"
+                android:progress="20000" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -117,6 +117,45 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="+500" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layoutDirection="ltr"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/m5000"
+                    style="?android:attr/buttonBarButtonStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="-5000" />
+
+                <Button
+                    android:id="@+id/m1000"
+                    style="?android:attr/buttonBarButtonStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="-1000" />
+
+                <Button
+                    android:id="@+id/p1000"
+                    style="?android:attr/buttonBarButtonStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="+1000" />
+
+                <Button
+                    android:id="@+id/p5000"
+                    style="?android:attr/buttonBarButtonStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="+5000" />
             </LinearLayout>
 
             <Button

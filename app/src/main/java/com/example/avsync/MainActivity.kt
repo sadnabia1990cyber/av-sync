@@ -27,7 +27,7 @@ import androidx.appcompat.app.AppCompatActivity
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        private const val MIN = -3000
+        private const val MIN = -20000
         private const val MAX = 5000
         private const val PREFS = "avsync"
         private const val KEY_VALUE = "value"
@@ -241,6 +241,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.m100).setOnClickListener { setValue(value - 100) }
         findViewById<Button>(R.id.p100).setOnClickListener { setValue(value + 100) }
         findViewById<Button>(R.id.p500).setOnClickListener { setValue(value + 500) }
+        findViewById<Button>(R.id.m5000).setOnClickListener { setValue(value - 5000) }
+        findViewById<Button>(R.id.m1000).setOnClickListener { setValue(value - 1000) }
+        findViewById<Button>(R.id.p1000).setOnClickListener { setValue(value + 1000) }
+        findViewById<Button>(R.id.p5000).setOnClickListener { setValue(value + 5000) }
         findViewById<Button>(R.id.resetButton).setOnClickListener { setValue(0) }
     }
 
