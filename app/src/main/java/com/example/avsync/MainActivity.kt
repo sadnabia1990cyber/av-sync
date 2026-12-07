@@ -31,6 +31,7 @@ class MainActivity : AppCompatActivity() {
         private const val MAX = 5000
         private const val PREFS = "avsync"
         private const val KEY_VALUE = "value"
+        private const val KEY_PANEL = "panel_visible"
     }
 
     private lateinit var root: FrameLayout
@@ -39,6 +40,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var seek: SeekBar
     private lateinit var valueText: TextView
     private lateinit var modeText: TextView
+    private lateinit var panel: View
+    private lateinit var toggleButton: Button
     private lateinit var prefs: SharedPreferences
     private lateinit var jsSource: String
 
@@ -63,10 +66,16 @@ class MainActivity : AppCompatActivity() {
         seek = findViewById(R.id.seek)
         valueText = findViewById(R.id.valueText)
         modeText = findViewById(R.id.modeText)
+        panel = findViewById(R.id.panel)
+        toggleButton = findViewById(R.id.toggleButton)
 
         setupWebView()
         setupControls()
         renderValue()
+        setPanelVisible(prefs.getBoolean(KEY_PANEL, true))
+        toggleButton.setOnClickListener {
+            setPanelVisible(panel.visibility != View.VISIBLE)
+        }
 
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState)
@@ -233,6 +242,12 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.p100).setOnClickListener { setValue(value + 100) }
         findViewById<Button>(R.id.p500).setOnClickListener { setValue(value + 500) }
         findViewById<Button>(R.id.resetButton).setOnClickListener { setValue(0) }
+    }
+
+    private fun setPanelVisible(visible: Boolean) {
+        panel.visibility = if (visible) View.VISIBLE else View.GONE
+        toggleButton.setText(if (visible) R.string.hide_panel else R.string.show_panel)
+        prefs.edit().putBoolean(KEY_PANEL, visible).apply()
     }
 
     private fun setValue(v: Int) {

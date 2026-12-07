@@ -6,4 +6,6 @@
     <string name="mode_none">بدون تعديل</string>
     <string name="mode_audio">تأخير الصوت (الصوت كان سابق)</string>
     <string name="mode_video">تأخير الصورة (الصورة كانت سابقة)</string>
+    <string name="hide_panel">▼ إخفاء أدوات التظبيط</string>
+    <string name="show_panel">▲ إظهار أدوات التظبيط</string>
 </resources>
