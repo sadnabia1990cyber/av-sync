@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.os.Bundle
@@ -26,6 +27,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import com.yausername.ffmpeg.FFmpeg
@@ -57,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var qualitySpinner: Spinner
     private lateinit var downloadStatus: TextView
     private lateinit var downloadButton: Button
+    private lateinit var playButton: Button
     @Volatile private var engineReady = false
     @Volatile private var downloadRunning = false
 
@@ -87,6 +90,7 @@ class MainActivity : AppCompatActivity() {
         qualitySpinner = findViewById(R.id.qualitySpinner)
         downloadStatus = findViewById(R.id.downloadStatus)
         downloadButton = findViewById(R.id.downloadButton)
+        playButton = findViewById(R.id.playButton)
         showSplash(savedInstanceState == null)
         initializeDownloadEngine()
 
@@ -256,7 +260,8 @@ class MainActivity : AppCompatActivity() {
     private fun setupControls() {
         findViewById<Button>(R.id.goButton).setOnClickListener { loadFromInput() }
         findViewById<Button>(R.id.pasteButton).setOnClickListener { pasteAndGo() }
-        downloadButton.setOnClickListener { startLocalDownload() }
+        downloadButton.setOnClickListener { startLocalDownload(playAfterDownload = false) }
+        playButton.setOnClickListener { startLocalDownload(playAfterDownload = true) }
         urlInput.setOnEditorActionListener { _, actionId, event ->
             if (actionId == EditorInfo.IME_ACTION_GO ||
                 (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
@@ -304,7 +309,7 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun startLocalDownload() {
+    private fun startLocalDownload(playAfterDownload: Boolean) {
         val url = urlInput.text.toString().trim()
         if (!url.startsWith("https://") && !url.startsWith("http://")) {
             Toast.makeText(this, R.string.no_link, Toast.LENGTH_SHORT).show()
@@ -323,15 +328,21 @@ class MainActivity : AppCompatActivity() {
             3 -> 1080
             else -> 0
         }
-        val outputDir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
-        if (outputDir == null) {
+        val baseDir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
+        if (baseDir == null) {
+            downloadStatus.setText(R.string.download_no_storage)
+            return
+        }
+        val outputDir = File(baseDir, "AVSync_${System.currentTimeMillis()}")
+        if (!outputDir.mkdirs() && !outputDir.isDirectory) {
             downloadStatus.setText(R.string.download_no_storage)
             return
         }
 
         downloadRunning = true
         downloadButton.isEnabled = false
-        downloadStatus.setText(R.string.download_starting)
+        playButton.isEnabled = false
+        downloadStatus.setText(if (playAfterDownload) R.string.download_starting_play else R.string.download_starting)
         Thread {
             try {
                 val request = YoutubeDLRequest(url)
@@ -343,21 +354,60 @@ class MainActivity : AppCompatActivity() {
                 request.addOption("--no-playlist")
                 request.addOption("-f", format)
                 request.addOption("--merge-output-format", "mp4")
-                request.addOption("-o", File(outputDir, "%(title).150B.%(ext)s").absolutePath)
+                // إعادة ترميز الناتج لضمان أن الملف النهائي MP4 حتى لو كان المصدر WebM.
+                request.addOption("--recode-video", "mp4")
+                request.addOption("-o", File(outputDir, "video.%(ext)s").absolutePath)
                 val response = YoutubeDL.getInstance().execute(request) { progress, _, _ ->
                     val percent = progress.toInt().coerceIn(0, 100)
-                    runOnUiThread { downloadStatus.text = getString(R.string.download_progress, percent) }
+                    runOnUiThread {
+                        downloadStatus.text = getString(R.string.download_progress, percent)
+                    }
                 }
-                val output = response.out.takeIf { it.isNotBlank() } ?: outputDir.absolutePath
-                runOnUiThread { downloadStatus.text = getString(R.string.download_done, output) }
+
+                val mp4File = outputDir.listFiles()
+                    ?.filter { it.isFile && it.extension.equals("mp4", ignoreCase = true) }
+                    ?.maxByOrNull { it.lastModified() }
+
+                if (mp4File == null || !mp4File.exists() || mp4File.length() == 0L) {
+                    throw IllegalStateException(getString(R.string.play_not_found) + " — " + response.out.take(300))
+                }
+
+                runOnUiThread {
+                    downloadStatus.text = getString(R.string.download_done, mp4File.name)
+                    if (playAfterDownload) playMp4File(mp4File)
+                }
             } catch (e: Exception) {
                 val message = e.localizedMessage ?: "رابط غير مدعوم أو فيديو غير متاح للعامة"
-                runOnUiThread { downloadStatus.text = getString(R.string.download_error, message) }
+                runOnUiThread {
+                    downloadStatus.text = getString(R.string.download_error, message)
+                }
             } finally {
                 downloadRunning = false
-                runOnUiThread { downloadButton.isEnabled = true }
+                runOnUiThread {
+                    downloadButton.isEnabled = true
+                    playButton.isEnabled = true
+                }
             }
         }.start()
+    }
+
+    private fun playMp4File(file: File) {
+        try {
+            val uri: Uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "video/mp4")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, getString(R.string.play_with)))
+        } catch (e: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, R.string.play_no_app, Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            downloadStatus.text = getString(R.string.download_error, e.localizedMessage ?: "تعذر فتح الفيديو")
+        }
     }
 
     // شاشة "تم صنع التطبيق بواسطة..." لمدة 5 ثواني عند فتح التطبيق

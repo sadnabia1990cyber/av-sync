@@ -61,6 +61,12 @@
                 android:entries="@array/quality_options" />
 
             <Button
+                android:id="@+id/playButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/play_mp4" />
+
+            <Button
                 android:id="@+id/downloadButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
