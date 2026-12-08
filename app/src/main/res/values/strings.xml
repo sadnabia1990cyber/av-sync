@@ -10,4 +10,6 @@
     <string name="show_panel">▲ إظهار أدوات التظبيط</string>
     <string name="splash_made_by">تم صنع التطبيق بواسطة</string>
     <string name="splash_author" translatable="false">Mohamed Elsayed</string>
+    <string name="paste">لصق</string>
+    <string name="no_link">مفيش رابط في الحافظة. انسخ رابط الفيديو الأول</string>
 </resources>

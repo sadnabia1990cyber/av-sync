@@ -1,6 +1,7 @@
 package com.example.avsync
 
 import android.annotation.SuppressLint
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -21,6 +22,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 
@@ -139,6 +141,20 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl(url)
     }
 
+    // يلصق الرابط من الحافظة ويشغله على طول
+    private fun pasteAndGo() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val text = cm.primaryClip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        val url = Regex("https?://\\S+").find(text)?.value
+        if (url == null) {
+            Toast.makeText(this, R.string.no_link, Toast.LENGTH_SHORT).show()
+            return
+        }
+        urlInput.setText(url)
+        webView.loadUrl(url)
+    }
+
     private fun loadFromInput() {
         var url = urlInput.text.toString().trim()
         if (url.isEmpty()) return
@@ -224,6 +240,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupControls() {
         findViewById<Button>(R.id.goButton).setOnClickListener { loadFromInput() }
+        findViewById<Button>(R.id.pasteButton).setOnClickListener { pasteAndGo() }
         urlInput.setOnEditorActionListener { _, actionId, event ->
             if (actionId == EditorInfo.IME_ACTION_GO ||
                 (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
