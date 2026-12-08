@@ -344,7 +344,7 @@ class MainActivity : AppCompatActivity() {
                 request.addOption("-f", format)
                 request.addOption("--merge-output-format", "mp4")
                 request.addOption("-o", File(outputDir, "%(title).150B.%(ext)s").absolutePath)
-                val response = YoutubeDL.getInstance().execute(request) { progress, _ ->
+                val response = YoutubeDL.getInstance().execute(request) { progress, _, _ ->
                     val percent = progress.toInt().coerceIn(0, 100)
                     runOnUiThread { downloadStatus.text = getString(R.string.download_progress, percent) }
                 }
