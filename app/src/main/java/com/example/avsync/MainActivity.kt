@@ -261,7 +261,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.goButton).setOnClickListener { loadFromInput() }
         findViewById<Button>(R.id.pasteButton).setOnClickListener { pasteAndGo() }
         downloadButton.setOnClickListener { startLocalDownload(playAfterDownload = false) }
-        playButton.setOnClickListener { startLocalDownload(playAfterDownload = true) }
+        playButton.setOnClickListener { startStreamPlayback() }
         urlInput.setOnEditorActionListener { _, actionId, event ->
             if (actionId == EditorInfo.IME_ACTION_GO ||
                 (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
@@ -307,6 +307,107 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }.start()
+    }
+
+    /* ---------------- تشغيل مباشر داخل التطبيق بدون تنزيل ---------------- */
+
+    private fun startStreamPlayback() {
+        val sourceUrl = urlInput.text.toString().trim()
+        if (!sourceUrl.startsWith("https://") && !sourceUrl.startsWith("http://")) {
+            Toast.makeText(this, R.string.no_link, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!engineReady) {
+            Toast.makeText(this, R.string.engine_starting, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (downloadRunning) return
+
+        val maxHeight = when (qualitySpinner.selectedItemPosition) {
+            0 -> 360
+            1 -> 480
+            2 -> 720
+            3 -> 1080
+            else -> 0
+        }
+        downloadRunning = true
+        playButton.isEnabled = false
+        downloadButton.isEnabled = false
+        downloadStatus.setText(R.string.stream_extracting)
+
+        Thread {
+            try {
+                val request = YoutubeDLRequest(sourceUrl)
+                val format = if (maxHeight > 0) {
+                    "best[ext=mp4][height<=${maxHeight}]/best[height<=${maxHeight}]/best[ext=mp4]/best"
+                } else {
+                    "best[ext=mp4]/best"
+                }
+                request.addOption("--no-playlist")
+                request.addOption("--no-warnings")
+                request.addOption("--get-url")
+                request.addOption("-f", format)
+
+                val response = YoutubeDL.getInstance().execute(request) { _, _, _ -> }
+                val streamUrls = response.out.lineSequence()
+                    .map { it.trim() }
+                    .filter { it.startsWith("https://") || it.startsWith("http://") }
+                    .toList()
+                val streamUrl = streamUrls.firstOrNull()
+                    ?: throw IllegalStateException("لم يتم العثور على رابط بث مباشر لهذا الفيديو")
+                if (streamUrls.size > 1) {
+                    throw IllegalStateException("المصدر يعيد مساري صوت وصورة منفصلين؛ جرّب جودة أخرى أو رابطًا آخر")
+                }
+
+                runOnUiThread {
+                    // إظهار رابط البث المستخرج للمستخدم، دون حفظ ملف على الجهاز.
+                    urlInput.setText(streamUrl)
+                    downloadStatus.setText(R.string.stream_ready)
+                    playDirectStreamInWebView(streamUrl)
+                }
+            } catch (e: Exception) {
+                val message = e.localizedMessage ?: "الرابط غير مدعوم أو يتطلب تسجيل دخول"
+                runOnUiThread {
+                    downloadStatus.text = getString(R.string.download_error, message)
+                }
+            } finally {
+                downloadRunning = false
+                runOnUiThread {
+                    playButton.isEnabled = true
+                    downloadButton.isEnabled = true
+                }
+            }
+        }.start()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun playDirectStreamInWebView(streamUrl: String) {
+        val safeUrl = streamUrl
+            .replace("&", "&amp;")
+            .replace("\"", "&quot;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+        val html = """
+            <!doctype html>
+            <html lang="ar">
+            <head>
+              <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+              <meta charset="utf-8">
+              <style>
+                html,body{margin:0;width:100%;height:100%;background:#000;color:#fff}
+                body{display:flex;align-items:center;justify-content:center}
+                video{width:100%;height:100%;max-height:100%;background:#000;object-fit:contain}
+              </style>
+            </head>
+            <body>
+              <video controls autoplay playsinline webkit-playsinline>
+                <source src="$safeUrl">
+                متصفح جهازك لا يدعم تشغيل هذا الفيديو.
+              </video>
+            </body>
+            </html>
+        """.trimIndent()
+        webView.loadDataWithBaseURL(streamUrl, html, "text/html", "UTF-8", null)
     }
 
     private fun startLocalDownload(playAfterDownload: Boolean) {

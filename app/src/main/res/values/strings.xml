@@ -13,11 +13,13 @@
     <string name="paste">لصق</string>
     <string name="no_link">مفيش رابط في الحافظة. انسخ رابط الفيديو الأول</string>
     <string name="download">تنزيل MP4</string>
-    <string name="play_mp4">تشغيل MP4</string>
+    <string name="play_mp4">تشغيل</string>
     <string name="choose_quality">اختيار الجودة</string>
     <string name="play_not_found">لم يتم العثور على ملف MP4 بعد التنزيل</string>
     <string name="play_no_app">لا يوجد تطبيق لتشغيل ملفات MP4</string>
     <string name="quality_label">اختيار الجودة:</string>
+    <string name="stream_extracting">جاري استخراج رابط البث المباشر...</string>
+    <string name="stream_ready">تم استخراج رابط البث. يتم تشغيل الفيديو داخل التطبيق بدون تنزيل.</string>
     <string name="download_ready">الصق رابط فيديو تملكه أو لديك إذن بتنزيله</string>
     <string name="engine_starting">جاري تجهيز محرك التنزيل...</string>
     <string name="engine_ready">محرك التنزيل جاهز على الهاتف</string>
