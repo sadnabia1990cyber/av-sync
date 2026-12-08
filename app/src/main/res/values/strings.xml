@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AV Sync Player</string>
     <string name="url_hint">الصق رابط الفيديو هنا</string>
@@ -13,5 +12,21 @@
     <string name="splash_author" translatable="false">Mohamed Elsayed</string>
     <string name="paste">لصق</string>
     <string name="no_link">مفيش رابط في الحافظة. انسخ رابط الفيديو الأول</string>
-    <string name="choose_quality">اختر الجودة</string>
+    <string name="download">تنزيل الفيديو</string>
+    <string name="quality_label">أقصى جودة:</string>
+    <string name="download_ready">الصق رابط فيديو تملكه أو لديك إذن بتنزيله</string>
+    <string name="engine_starting">جاري تجهيز محرك التنزيل...</string>
+    <string name="engine_ready">محرك التنزيل جاهز على الهاتف</string>
+    <string name="download_starting">جاري استخراج الفيديو وبدء التنزيل...</string>
+    <string name="download_progress">جاري التنزيل: %1$d%%</string>
+    <string name="download_done">اكتمل التنزيل: %1$s</string>
+    <string name="download_error">تعذر التنزيل: %1$s</string>
+    <string name="download_no_storage">تعذر الوصول إلى مجلد التنزيلات</string>
+    <string-array name="quality_options">
+        <item>360p</item>
+        <item>480p</item>
+        <item>720p</item>
+        <item>1080p</item>
+        <item>أفضل جودة</item>
+    </string-array>
 </resources>

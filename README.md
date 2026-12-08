@@ -1,65 +1,23 @@
-# AV Sync Player
+# AV Sync Player — local downloader edition
 
-مشغل أندرويد مع أدوات مزامنة الصوت والصورة، وإضافة استخراج روابط فيديوهات Facebook العامة واختيار الجودة وتنزيل MP4.
+This revision adds an on-device downloader engine (yt-dlp + FFmpeg) so the app does not need a separately hosted API or a `10.0.2.2:8000` server.
 
-## ما الذي أضيف؟
+## Build
 
-- زر **استخراج الجودات** بعد لصق رابط الفيديو.
-- قائمة بالجودات المتاحة التي تحتوي على صوت وصورة معاً ويمكن تشغيلها مباشرة.
-- زر **تشغيل** لفتح رابط الفيديو المختار داخل المشغل.
-- زر **تنزيل MP4**؛ الخدمة تجهّز الفيديو وتدمج الصوت والصورة عند الحاجة باستخدام FFmpeg.
-- لا يطلب التطبيق بيانات دخول Facebook ولا يستخدم ملفات تعريف ارتباط. لذلك لن يعمل مع فيديو خاص أو فيديو يتطلب تسجيل دخول.
-- أدوات تزامن الصوت والصورة القديمة ما زالت موجودة.
+The existing GitHub Actions workflow builds `app-debug.apk` on every push. Push the contents of this folder to the root of your repository, then open **Actions** and download the `AvSyncPlayer-apk` artifact after a successful run.
 
-## تشغيل خدمة الاستخراج
+## Download use
 
-التطبيق يحتاج خدمة صغيرة تعمل على كمبيوتر أو سيرفر متصل بالإنترنت؛ لا يمكن استخراج كل روابط Facebook من داخل WebView وحده.
+1. Paste a supported public video URL into the URL field.
+2. Choose a maximum resolution (the source may offer a lower one).
+3. Tap **تنزيل الفيديو**.
+4. Files are saved under the app-specific external Downloads directory (`Android/data/com.example.avsync/files/Download`).
 
-### تشغيل مباشر على Windows / macOS / Linux
+The selected resolution is a ceiling, not a guarantee that the source has that exact resolution. The extractor only works when the source makes the media available to the device. Private, login-required, DRM-protected, removed, or otherwise restricted videos will not download. Do not use it to download content without permission.
 
-1. ثبّت Python 3.10 أو أحدث وFFmpeg، وتأكد أن الأمر `ffmpeg -version` يعمل.
-2. افتح مجلد `extractor` في الطرفية.
-3. أنشئ بيئة وثبّت المتطلبات:
+## Important
 
-```bash
-python -m venv .venv
-# Windows:
-.venv\Scripts\activate
-# macOS/Linux:
-source .venv/bin/activate
-pip install -r requirements.txt
-```
-
-4. شغّل الخدمة:
-
-```bash
-uvicorn main:app --host 0.0.0.0 --port 8000
-```
-
-### تشغيل باستخدام Docker
-
-من مجلد `extractor`:
-
-```bash
-docker build -t avsync-extractor .
-docker run --rm -p 8000:8000 avsync-extractor
-```
-
-## ربط تطبيق أندرويد بالخدمة
-
-- Android Emulator: اترك العنوان الافتراضي `http://10.0.2.2:8000`.
-- هاتف حقيقي على نفس شبكة Wi-Fi: غيّر العنوان في خانة **عنوان خدمة الاستخراج** إلى عنوان IP للكمبيوتر، مثل `http://192.168.1.5:8000`، وافتح المنفذ 8000 في جدار الحماية.
-- عند استضافة الخدمة على الإنترنت، استخدم عنوان HTTPS لخادمك.
-
-بعد تشغيل الخدمة، الصق رابط فيديو Facebook عام، واضغط **استخراج الجودات**، ثم اختر الجودة وشغّل أو نزّل MP4.
-
-## قيود وأمان
-
-- يدعم هذا الإصدار روابط Facebook العامة التي يستطيع yt-dlp قراءتها دون حساب. لا يتجاوز الخصوصية أو تسجيل الدخول أو القيود الجغرافية.
-- استخراج الفيديو يعتمد على دعم yt-dlp المتغير مع تحديثات Facebook؛ حدّث الحزمة عند تعطل الاستخراج (`pip install -U yt-dlp`).
-- لا تعرض خدمة الاستخراج مباشرة للإنترنت دون وضع مصادقة وحدود استخدام وHTTPS أمامها. للاستخدام المنزلي، شغّلها على شبكتك المحلية فقط.
-- التنزيل يُجهّز على الكمبيوتر/السيرفر ثم يرسل ملف MP4 إلى الهاتف؛ تأكد من وجود مساحة كافية على الاثنين.
-
-## بناء تطبيق Android
-
-افتح مجلد `AvSyncApp` في Android Studio، انتظر Gradle Sync، ثم اختر **Build > Build APK(s)**. يتطلب البناء اتصال إنترنت لتنزيل اعتماديات Gradle.
+- This project uses `youtubedl-android` and its FFmpeg package (GPL-3.0). If you distribute modified APKs, comply with the library's GPL-3.0 license and source-code obligations.
+- The app still includes the original WebView player and audio/video synchronization controls.
+- This source archive has not been built in this environment because Android Gradle tooling is not installed here. GitHub Actions is expected to perform the build; fix any compiler/API issues reported by Actions before installing the APK.
+- Facebook extraction is not guaranteed. Test with a public video you own or have permission to save; Facebook may change its page protections at any time.

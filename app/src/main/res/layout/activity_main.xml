@@ -42,61 +42,40 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
             android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="6dp">
+            android:paddingEnd="8dp">
 
-            <EditText
-                android:id="@+id/serviceUrlInput"
-                android:layout_width="match_parent"
+            <TextView
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:hint="عنوان خدمة الاستخراج (مثال: http://192.168.1.5:8000)"
-                android:inputType="textUri"
-                android:singleLine="true"
-                android:text="http://10.0.2.2:8000"
+                android:text="@string/quality_label"
                 android:textSize="12sp" />
 
-            <LinearLayout
-                android:layout_width="match_parent"
+            <Spinner
+                android:id="@+id/qualitySpinner"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/extractButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="استخراج الجودات" />
-
-                <Spinner
-                    android:id="@+id/qualitySpinner"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:prompt="@string/choose_quality" />
-
-                <Button
-                    android:id="@+id/playExtractedButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="تشغيل" />
-            </LinearLayout>
+                android:layout_weight="1"
+                android:entries="@array/quality_options" />
 
             <Button
                 android:id="@+id/downloadButton"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="تنزيل MP4 بالجودة المختارة" />
-
-            <TextView
-                android:id="@+id/extractStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:padding="4dp"
-                android:text="استخراج الفيديوهات العامة يتطلب تشغيل خدمة الاستخراج الموضحة في README"
-                android:textSize="12sp" />
+                android:text="@string/download" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/downloadStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="4dp"
+            android:text="@string/download_ready"
+            android:textSize="12sp" />
 
         <WebView
             android:id="@+id/webView"
