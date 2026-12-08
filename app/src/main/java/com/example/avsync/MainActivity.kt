@@ -18,6 +18,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -31,8 +32,14 @@ import androidx.core.content.FileProvider
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import com.yausername.ffmpeg.FFmpeg
+import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
@@ -42,6 +49,7 @@ class MainActivity : AppCompatActivity() {
         private const val PREFS = "avsync"
         private const val KEY_VALUE = "value"
         private const val KEY_PANEL = "panel_visible"
+        private const val KEY_TOP = "top_visible"
         private const val SPLASH_MS = 5000L
     }
 
@@ -60,8 +68,23 @@ class MainActivity : AppCompatActivity() {
     private lateinit var downloadStatus: TextView
     private lateinit var downloadButton: Button
     private lateinit var playButton: Button
+    private lateinit var refreshButton: Button
+    private lateinit var topBar: View
+    private lateinit var hideTopButton: Button
+    private lateinit var showTopButton: View
     @Volatile private var engineReady = false
     @Volatile private var downloadRunning = false
+
+    // الجودات المتاحة للرابط الحالي (بأحجامها وروابطها الفعلية)
+    private var qualityOptions: List<QualityOption> = emptyList()
+    // الرابط الأصلي اللي اتجابت له الجودات
+    private var formatsSource: String = ""
+    // الرابط الأصلي للفيديو (مش رابط البث المستخرج)
+    private var sourceUrl: String = ""
+    // رابط البث اللي اتكتب في الخانة بعد التشغيل
+    private var streamShown: String = ""
+    // رابط اتطلب قبل ما المحرك يجهز
+    private var pendingFetchUrl: String? = null
 
     private var customView: View? = null
     private var customCallback: WebChromeClient.CustomViewCallback? = null
@@ -91,6 +114,10 @@ class MainActivity : AppCompatActivity() {
         downloadStatus = findViewById(R.id.downloadStatus)
         downloadButton = findViewById(R.id.downloadButton)
         playButton = findViewById(R.id.playButton)
+        refreshButton = findViewById(R.id.refreshButton)
+        topBar = findViewById(R.id.topBar)
+        hideTopButton = findViewById(R.id.hideTopButton)
+        showTopButton = findViewById(R.id.showTopButton)
         showSplash(savedInstanceState == null)
         initializeDownloadEngine()
 
@@ -98,6 +125,10 @@ class MainActivity : AppCompatActivity() {
         setupControls()
         renderValue()
         setPanelVisible(prefs.getBoolean(KEY_PANEL, true))
+        setTopVisible(prefs.getBoolean(KEY_TOP, true))
+        showQualityPlaceholder()
+        hideTopButton.setOnClickListener { setTopVisible(false) }
+        showTopButton.setOnClickListener { setTopVisible(true) }
         toggleButton.setOnClickListener {
             setPanelVisible(panel.visibility != View.VISIBLE)
         }
@@ -157,7 +188,9 @@ class MainActivity : AppCompatActivity() {
         } ?: return
         val url = Regex("https?://\\S+").find(text)?.value ?: return
         urlInput.setText(url)
+        sourceUrl = url
         webView.loadUrl(url)
+        fetchFormats(url)
     }
 
     // يلصق الرابط من الحافظة ويشغله على طول
@@ -171,16 +204,20 @@ class MainActivity : AppCompatActivity() {
             return
         }
         urlInput.setText(url)
+        sourceUrl = url
         webView.loadUrl(url)
+        fetchFormats(url)
     }
 
     private fun loadFromInput() {
         var url = urlInput.text.toString().trim()
         if (url.isEmpty()) return
         if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://$url"
+        sourceUrl = url
         webView.loadUrl(url)
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(urlInput.windowToken, 0)
+        fetchFormats(url)
     }
 
     /* ---------------- WebView ---------------- */
@@ -209,7 +246,12 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String?) {
                 injectScript()
-                if (!urlInput.hasFocus() && url != null) urlInput.setText(url)
+                if (!urlInput.hasFocus() && url != null &&
+                    url != streamShown && !url.startsWith("data:") && url != "about:blank"
+                ) {
+                    urlInput.setText(url)
+                    sourceUrl = url
+                }
             }
         }
 
@@ -262,6 +304,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.pasteButton).setOnClickListener { pasteAndGo() }
         downloadButton.setOnClickListener { startLocalDownload(playAfterDownload = false) }
         playButton.setOnClickListener { startStreamPlayback() }
+        refreshButton.setOnClickListener {
+            val src = currentSource()
+            if (src.startsWith("http://") || src.startsWith("https://")) fetchFormats(src, force = true)
+            else Toast.makeText(this, R.string.no_link, Toast.LENGTH_SHORT).show()
+        }
         urlInput.setOnEditorActionListener { _, actionId, event ->
             if (actionId == EditorInfo.IME_ACTION_GO ||
                 (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
@@ -299,7 +346,10 @@ class MainActivity : AppCompatActivity() {
                 YoutubeDL.getInstance().init(applicationContext)
                 FFmpeg.getInstance().init(applicationContext)
                 engineReady = true
-                runOnUiThread { downloadStatus.setText(R.string.engine_ready) }
+                runOnUiThread {
+                    downloadStatus.setText(R.string.engine_ready)
+                    pendingFetchUrl?.let { pendingFetchUrl = null; fetchFormats(it) }
+                }
             } catch (e: Exception) {
                 engineReady = false
                 runOnUiThread {
@@ -309,62 +359,87 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    /* ---------------- تشغيل مباشر داخل التطبيق بدون تنزيل ---------------- */
+    /* ---------------- الجودات والأحجام ---------------- */
 
-    private fun startStreamPlayback() {
-        val sourceUrl = urlInput.text.toString().trim()
-        if (!sourceUrl.startsWith("https://") && !sourceUrl.startsWith("http://")) {
+    // الرابط الأصلي الحقيقي (لو الخانة فيها رابط البث المستخرج نرجع للأصلي)
+    private fun currentSource(): String {
+        val t = urlInput.text.toString().trim()
+        return if (t.isNotEmpty() && t == streamShown && sourceUrl.isNotEmpty()) sourceUrl else t
+    }
+
+    private fun setBusy(busy: Boolean) {
+        playButton.isEnabled = !busy
+        downloadButton.isEnabled = !busy
+        refreshButton.isEnabled = !busy
+    }
+
+    private fun setSpinnerItems(items: List<String>) {
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, items)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        qualitySpinner.adapter = adapter
+    }
+
+    private fun showQualityPlaceholder() {
+        qualityOptions = emptyList()
+        setSpinnerItems(listOf(getString(R.string.quality_placeholder)))
+    }
+
+    private fun optionLabel(o: QualityOption): String {
+        val name = if (o.height > 0) {
+            "${o.height}p" + (if (o.fps >= 50) o.fps.toString() else "")
+        } else o.title
+        val size = if (o.sizeBytes > 0) {
+            (if (o.approx) "~" else "") + formatSize(o.sizeBytes)
+        } else getString(R.string.size_unknown)
+        val extra = if (o.noAudio) "  •  " + getString(R.string.no_audio) else ""
+        // LRM في الأول عشان الترتيب يفضل ثابت جوه الواجهة العربي
+        return "\u200E$name  •  $size$extra"
+    }
+
+    private fun fetchFormats(url: String, force: Boolean = false) {
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
             Toast.makeText(this, R.string.no_link, Toast.LENGTH_SHORT).show()
             return
         }
         if (!engineReady) {
-            Toast.makeText(this, R.string.engine_starting, Toast.LENGTH_SHORT).show()
+            pendingFetchUrl = url
+            downloadStatus.setText(R.string.engine_starting)
             return
         }
-        if (downloadRunning) return
-
-        val maxHeight = when (qualitySpinner.selectedItemPosition) {
-            0 -> 360
-            1 -> 480
-            2 -> 720
-            3 -> 1080
-            else -> 0
+        if (downloadRunning) {
+            if (force) Toast.makeText(this, R.string.busy_wait, Toast.LENGTH_SHORT).show()
+            return
         }
         downloadRunning = true
-        playButton.isEnabled = false
-        downloadButton.isEnabled = false
-        downloadStatus.setText(R.string.stream_extracting)
+        setBusy(true)
+        downloadStatus.setText(R.string.fetching_formats)
 
         Thread {
             try {
-                val request = YoutubeDLRequest(sourceUrl)
-                val format = if (maxHeight > 0) {
-                    "best[ext=mp4][height<=${maxHeight}]/best[height<=${maxHeight}]/best[ext=mp4]/best"
-                } else {
-                    "best[ext=mp4]/best"
-                }
+                val request = YoutubeDLRequest(url)
                 request.addOption("--no-playlist")
                 request.addOption("--no-warnings")
-                request.addOption("--get-url")
-                request.addOption("-f", format)
-
+                request.addOption("--dump-single-json")
                 val response = YoutubeDL.getInstance().execute(request) { _, _, _ -> }
-                val streamUrls = response.out.lineSequence()
-                    .map { it.trim() }
-                    .filter { it.startsWith("https://") || it.startsWith("http://") }
-                    .toList()
-                val streamUrl = streamUrls.firstOrNull()
-                    ?: throw IllegalStateException("لم يتم العثور على رابط بث مباشر لهذا الفيديو")
-                if (streamUrls.size > 1) {
-                    throw IllegalStateException("المصدر يعيد مساري صوت وصورة منفصلين؛ جرّب جودة أخرى أو رابطًا آخر")
+                val out = response.out
+                val s = out.indexOf('{')
+                val e = out.lastIndexOf('}')
+                if (s < 0 || e <= s) throw IllegalStateException(getString(R.string.no_formats))
+                var info = JSONObject(out.substring(s, e + 1))
+                if (!info.has("formats") && info.has("entries")) {
+                    val entries = info.optJSONArray("entries")
+                    if (entries != null) {
+                        for (i in 0 until entries.length()) {
+                            val first = entries.optJSONObject(i)
+                            if (first != null) { info = first; break }
+                        }
+                    }
                 }
-
-                runOnUiThread {
-                    // إظهار رابط البث المستخرج للمستخدم، دون حفظ ملف على الجهاز.
-                    urlInput.setText(streamUrl)
-                    downloadStatus.setText(R.string.stream_ready)
-                    playDirectStreamInWebView(streamUrl)
-                }
+                val picks = pickFormats(info)
+                if (picks.isEmpty()) throw IllegalStateException(getString(R.string.no_formats))
+                probeMissingSizes(picks)
+                val options = picks.map { toOption(it) }
+                runOnUiThread { applyQualityOptions(url, options) }
             } catch (e: Exception) {
                 val message = e.localizedMessage ?: "الرابط غير مدعوم أو يتطلب تسجيل دخول"
                 runOnUiThread {
@@ -372,21 +447,77 @@ class MainActivity : AppCompatActivity() {
                 }
             } finally {
                 downloadRunning = false
-                runOnUiThread {
-                    playButton.isEnabled = true
-                    downloadButton.isEnabled = true
-                }
+                runOnUiThread { setBusy(false) }
             }
         }.start()
     }
 
+    private fun applyQualityOptions(url: String, options: List<QualityOption>) {
+        val previousHeight = qualityOptions.getOrNull(qualitySpinner.selectedItemPosition)?.height ?: -1
+        qualityOptions = options
+        formatsSource = url
+        sourceUrl = url
+        setSpinnerItems(options.map { optionLabel(it) })
+        val keep = options.indexOfFirst { it.height == previousHeight && previousHeight > 0 }
+        qualitySpinner.setSelection(if (keep >= 0) keep else 0)
+        downloadStatus.text = getString(R.string.formats_ready, options.size)
+    }
+
+    // يرجّع (الرابط الأصلي، الجودة المختارة) أو null لو لازم نجيب الجودات الأول
+    private fun requireOption(): Pair<String, QualityOption>? {
+        val src = currentSource()
+        if (!src.startsWith("http://") && !src.startsWith("https://")) {
+            Toast.makeText(this, R.string.no_link, Toast.LENGTH_SHORT).show()
+            return null
+        }
+        if (!engineReady) {
+            Toast.makeText(this, R.string.engine_starting, Toast.LENGTH_SHORT).show()
+            return null
+        }
+        if (downloadRunning) {
+            Toast.makeText(this, R.string.busy_wait, Toast.LENGTH_SHORT).show()
+            return null
+        }
+        val opt = qualityOptions.getOrNull(qualitySpinner.selectedItemPosition)
+        if (opt == null || formatsSource != src) {
+            // الجودات لسه مجبتهاش لهذا الرابط: نجيبها ويختار المستخدم
+            fetchFormats(src)
+            return null
+        }
+        return src to opt
+    }
+
+    /* ---------------- تشغيل مباشر داخل التطبيق بدون تنزيل ---------------- */
+
+    private fun startStreamPlayback() {
+        val (src, opt) = requireOption() ?: return
+        if (!opt.streamable) {
+            downloadStatus.setText(R.string.stream_not_supported)
+            return
+        }
+        sourceUrl = src
+        streamShown = opt.videoUrl
+        // إظهار رابط البث المستخرج للجودة المختارة بالظبط
+        urlInput.setText(opt.videoUrl)
+        val audio = opt.audioUrl
+        if (audio == null) {
+            playDirectStreamInWebView(opt.videoUrl)
+            downloadStatus.text = getString(R.string.stream_ready, optionLabel(opt))
+        } else {
+            playSplitStreamInWebView(opt.videoUrl, audio)
+            downloadStatus.text = getString(R.string.stream_ready_split, optionLabel(opt))
+        }
+    }
+
+    private fun htmlEscape(s: String): String = s
+        .replace("&", "&amp;")
+        .replace("\"", "&quot;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun playDirectStreamInWebView(streamUrl: String) {
-        val safeUrl = streamUrl
-            .replace("&", "&amp;")
-            .replace("\"", "&quot;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
+        val safeUrl = htmlEscape(streamUrl)
         val html = """
             <!doctype html>
             <html lang="ar">
@@ -410,25 +541,80 @@ class MainActivity : AppCompatActivity() {
         webView.loadDataWithBaseURL(streamUrl, html, "text/html", "UTF-8", null)
     }
 
-    private fun startLocalDownload(playAfterDownload: Boolean) {
-        val url = urlInput.text.toString().trim()
-        if (!url.startsWith("https://") && !url.startsWith("http://")) {
-            Toast.makeText(this, R.string.no_link, Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (!engineReady) {
-            Toast.makeText(this, R.string.engine_starting, Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (downloadRunning) return
+    // جودات الصورة فيها منفصلة عن الصوت (زي يوتيوب): نشغّل المسارين مع بعض ونزامنهم.
+    // التأخير (avsync) هنا بيتطبق بتحريك وقت الصوت نفسه، فمفيش حاجة تانية بتتدخل.
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun playSplitStreamInWebView(videoUrl: String, audioUrl: String) {
+        val safeVideo = htmlEscape(videoUrl)
+        val safeAudio = htmlEscape(audioUrl)
+        val initial = value
+        val html = """
+            <!doctype html>
+            <html lang="ar" data-avsync-split="1">
+            <head>
+              <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+              <meta charset="utf-8">
+              <script>window.__avSyncFixV2 = true;</script>
+              <style>
+                html,body{margin:0;width:100%;height:100%;background:#000;color:#fff;font-family:sans-serif}
+                body{display:flex;align-items:center;justify-content:center}
+                #v{width:100%;height:100%;max-height:100%;background:#000;object-fit:contain}
+                #msg{position:absolute;left:0;right:0;bottom:56px;text-align:center;font-size:13px;padding:6px;background:rgba(0,0,0,.6);display:none}
+              </style>
+            </head>
+            <body>
+              <video id="v" controls autoplay muted playsinline webkit-playsinline src="$safeVideo"></video>
+              <audio id="a" preload="auto" src="$safeAudio"></audio>
+              <div id="msg"></div>
+              <script>
+              (function () {
+                var v = document.getElementById('v');
+                var a = document.getElementById('a');
+                var msg = document.getElementById('msg');
+                var off = $initial / 1000;
+                function say(t) { msg.textContent = t || ''; msg.style.display = t ? 'block' : 'none'; }
+                function tgt() { return v.currentTime - off; }
+                function ok(t) { return t >= 0 && (!isFinite(a.duration) || t <= a.duration - 0.05); }
+                function play(el) { try { var p = el.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
+                function seekA(t) { try { a.currentTime = t; } catch (e) {} }
+                function align() {
+                  var t = tgt();
+                  if (!ok(t)) { if (!a.paused) a.pause(); return; }
+                  seekA(t);
+                  if (!v.paused && !v.ended) play(a);
+                }
+                v.addEventListener('play', align);
+                v.addEventListener('playing', function () { say(''); align(); });
+                v.addEventListener('seeking', align);
+                v.addEventListener('seeked', align);
+                v.addEventListener('pause', function () { a.pause(); });
+                v.addEventListener('waiting', function () { a.pause(); });
+                v.addEventListener('ended', function () { a.pause(); });
+                v.addEventListener('ratechange', function () { a.playbackRate = v.playbackRate; });
+                v.addEventListener('volumechange', function () { if (!v.muted) v.muted = true; a.volume = v.volume; });
+                v.addEventListener('error', function () { say('تعذر تشغيل الصورة: الرابط منتهي أو غير مدعوم'); });
+                a.addEventListener('error', function () { say('تعذر تشغيل الصوت: الرابط منتهي أو غير مدعوم'); });
+                setInterval(function () {
+                  if (v.paused || v.ended || v.readyState < 3) return;
+                  var t = tgt();
+                  if (!ok(t)) { if (!a.paused) a.pause(); return; }
+                  if (a.seeking) return;
+                  if (a.paused) { seekA(t); play(a); return; }
+                  if (a.readyState >= 2 && Math.abs(a.currentTime - t) > 0.3) seekA(t);
+                }, 400);
+                // موجب = تأخير الصوت | سالب = تأخير الصورة
+                window.__avSetValue = function (ms) { off = (Number(ms) || 0) / 1000; align(); };
+              })();
+              </script>
+            </body>
+            </html>
+        """.trimIndent()
+        webView.loadDataWithBaseURL(videoUrl, html, "text/html", "UTF-8", null)
+    }
 
-        val maxHeight = when (qualitySpinner.selectedItemPosition) {
-            0 -> 360
-            1 -> 480
-            2 -> 720
-            3 -> 1080
-            else -> 0
-        }
+    private fun startLocalDownload(playAfterDownload: Boolean) {
+        val (url, opt) = requireOption() ?: return
+
         val baseDir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)
         if (baseDir == null) {
             downloadStatus.setText(R.string.download_no_storage)
@@ -441,19 +627,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         downloadRunning = true
-        downloadButton.isEnabled = false
-        playButton.isEnabled = false
+        setBusy(true)
         downloadStatus.setText(if (playAfterDownload) R.string.download_starting_play else R.string.download_starting)
         Thread {
             try {
                 val request = YoutubeDLRequest(url)
-                val format = if (maxHeight > 0) {
-                    "bestvideo[height<=${maxHeight}]+bestaudio/best[height<=${maxHeight}]/best"
-                } else {
-                    "bestvideo+bestaudio/best"
-                }
+                // الجودة المختارة بالظبط عن طريق رقم الفورمات (مش سقف ارتفاع)
                 request.addOption("--no-playlist")
-                request.addOption("-f", format)
+                request.addOption("-f", opt.downloadFormat)
                 request.addOption("--merge-output-format", "mp4")
                 // إعادة ترميز الناتج لضمان أن الملف النهائي MP4 حتى لو كان المصدر WebM.
                 request.addOption("--recode-video", "mp4")
@@ -484,10 +665,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } finally {
                 downloadRunning = false
-                runOnUiThread {
-                    downloadButton.isEnabled = true
-                    playButton.isEnabled = true
-                }
+                runOnUiThread { setBusy(false) }
             }
         }.start()
     }
@@ -524,6 +702,12 @@ class MainActivity : AppCompatActivity() {
         }, SPLASH_MS)
     }
 
+    private fun setTopVisible(visible: Boolean) {
+        topBar.visibility = if (visible) View.VISIBLE else View.GONE
+        showTopButton.visibility = if (visible) View.GONE else View.VISIBLE
+        prefs.edit().putBoolean(KEY_TOP, visible).apply()
+    }
+
     private fun setPanelVisible(visible: Boolean) {
         panel.visibility = if (visible) View.VISIBLE else View.GONE
         toggleButton.setText(if (visible) R.string.hide_panel else R.string.show_panel)
@@ -548,5 +732,236 @@ class MainActivity : AppCompatActivity() {
                 else -> R.string.mode_none
             }
         )
+    }
+}
+
+/* ======================= اختيار الجودات وأحجامها ======================= */
+
+internal class Fmt(
+    val id: String,
+    val ext: String,
+    val height: Int,
+    val fps: Int,
+    val vcodec: String,
+    val acodec: String,
+    val url: String,
+    val protocol: String,
+    val tbr: Double,
+    val abr: Double,
+    val langPref: Int,
+    val note: String,
+    val audioOnly: Boolean,
+    val headers: Map<String, String>,
+    var size: Long,
+    var approx: Boolean
+) {
+    val streamable: Boolean
+        get() = protocol.isEmpty() || protocol == "https" || protocol == "http" || protocol.startsWith("m3u8")
+    val hasAudio: Boolean
+        get() = !audioOnly && acodec != "none"
+}
+
+internal class Pick(val height: Int, val title: String, val video: Fmt, val audio: Fmt?)
+
+internal class QualityOption(
+    val height: Int,
+    val title: String,
+    val fps: Int,
+    val sizeBytes: Long,
+    val approx: Boolean,
+    val videoUrl: String,
+    val audioUrl: String?,
+    val noAudio: Boolean,
+    val streamable: Boolean,
+    val downloadFormat: String
+)
+
+private fun JSONObject.str(key: String): String? =
+    if (!has(key) || isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+
+private fun JSONObject.num(key: String): Double? =
+    if (!has(key) || isNull(key)) null else optDouble(key, Double.NaN).takeIf { !it.isNaN() }
+
+private fun parseFormat(o: JSONObject, duration: Double): Fmt? {
+    val id = o.str("format_id") ?: return null
+    val url = o.str("url") ?: return null
+    val ext = o.str("ext") ?: ""
+    val note = o.str("format_note") ?: ""
+    if (ext == "mhtml" || note.contains("storyboard", ignoreCase = true)) return null
+    val vcodec = o.str("vcodec") ?: ""
+    val acodec = o.str("acodec") ?: ""
+    val resolution = o.str("resolution") ?: ""
+    var height = o.num("height")?.toInt() ?: 0
+    if (height <= 0) {
+        height = Regex("(\\d{3,4})x(\\d{3,4})").find(resolution)?.groupValues?.get(2)?.toIntOrNull()
+            ?: Regex("(\\d{3,4})p").find(note)?.groupValues?.get(1)?.toIntOrNull()
+            ?: 0
+    }
+    val audioOnly = vcodec == "none" || resolution.equals("audio only", ignoreCase = true)
+    val tbr = o.num("tbr") ?: 0.0
+    val abr = o.num("abr") ?: 0.0
+
+    var size = (o.num("filesize") ?: 0.0).toLong()
+    var approx = false
+    if (size <= 0) {
+        size = (o.num("filesize_approx") ?: 0.0).toLong()
+        approx = size > 0
+    }
+    if (size <= 0 && tbr > 0 && duration > 0) {
+        size = (tbr * 125.0 * duration).toLong() // kbit/s → bytes
+        approx = true
+    }
+
+    val headers = HashMap<String, String>()
+    o.optJSONObject("http_headers")?.let { h ->
+        h.keys().forEach { k ->
+            if (!k.equals("Accept-Encoding", ignoreCase = true)) headers[k] = h.optString(k)
+        }
+    }
+
+    return Fmt(
+        id = id, ext = ext, height = height,
+        fps = o.num("fps")?.toInt() ?: 0,
+        vcodec = vcodec, acodec = acodec, url = url,
+        protocol = o.str("protocol") ?: "",
+        tbr = tbr, abr = abr,
+        langPref = o.num("language_preference")?.toInt() ?: 0,
+        note = note, audioOnly = audioOnly, headers = headers,
+        size = size, approx = approx
+    )
+}
+
+private fun codecScore(f: Fmt): Int = when {
+    f.vcodec.startsWith("avc") || f.vcodec.contains("264") -> 3
+    f.vcodec.startsWith("vp9") || f.vcodec.startsWith("vp09") -> 2
+    else -> 1
+}
+
+private fun audioExtScore(f: Fmt): Int = if (f.ext == "m4a" || f.ext == "mp4") 2 else 1
+
+// يختار أحسن فورمات لكل جودة (ارتفاع) — واحدة بس لكل جودة، بالظبط
+private fun pickFormats(info: JSONObject): List<Pick> {
+    val duration = info.num("duration") ?: 0.0
+    val fmts = ArrayList<Fmt>()
+    val arr = info.optJSONArray("formats")
+    if (arr != null) {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            parseFormat(o, duration)?.let { fmts.add(it) }
+        }
+    }
+    if (fmts.isEmpty()) parseFormat(info, duration)?.let { fmts.add(it) }
+
+    val audios = fmts.filter { it.audioOnly }
+    val videos = fmts.filter { !it.audioOnly }
+
+    val bestAudio = audios.maxWithOrNull(
+        compareBy<Fmt>(
+            { if (it.streamable) 1 else 0 },
+            { it.langPref },
+            { audioExtScore(it) },
+            { if (it.abr > 0) it.abr else it.tbr }
+        )
+    )
+    val videoOrder = compareBy<Fmt>(
+        { if (it.streamable) 1 else 0 },
+        { codecScore(it) },
+        { if (it.tbr > 0) it.tbr else it.size.toDouble() }
+    )
+
+    val picks = ArrayList<Pick>()
+    videos.filter { it.height > 0 }.groupBy { it.height }.forEach { (h, group) ->
+        val combined = group.filter { it.hasAudio }
+        val v = (if (combined.isNotEmpty()) combined else group).maxWithOrNull(videoOrder)
+            ?: return@forEach
+        picks.add(Pick(h, "${h}p", v, if (v.hasAudio) null else bestAudio))
+    }
+    videos.filter { it.height <= 0 }.forEach { v ->
+        picks.add(Pick(0, v.note.ifEmpty { v.id }, v, if (v.hasAudio) null else bestAudio))
+    }
+    if (picks.isEmpty() && bestAudio != null) {
+        picks.add(Pick(0, "صوت فقط", bestAudio, null))
+    }
+    return picks.sortedByDescending { it.height }
+}
+
+// لو المصدر مدّيش الحجم (زي فيسبوك) نسأل السيرفر عن الحجم الحقيقي
+private fun probeSize(f: Fmt): Long {
+    return try {
+        val conn = URL(f.url).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 6000
+            conn.readTimeout = 6000
+            conn.requestMethod = "GET"
+            conn.instanceFollowRedirects = true
+            f.headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+            if (f.headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                conn.setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+                )
+            }
+            conn.setRequestProperty("Range", "bytes=0-0")
+            val total = conn.getHeaderField("Content-Range")
+                ?.substringAfterLast('/')?.trim()?.toLongOrNull()
+            when {
+                total != null && total > 0 -> total
+                conn.responseCode == 200 -> conn.contentLengthLong.coerceAtLeast(0L)
+                else -> 0L
+            }
+        } finally {
+            conn.disconnect()
+        }
+    } catch (e: Exception) {
+        0L
+    }
+}
+
+private fun probeMissingSizes(picks: List<Pick>) {
+    val need = picks.flatMap { listOfNotNull(it.video, it.audio) }.distinct().filter {
+        it.size <= 0 && (it.protocol.isEmpty() || it.protocol == "https" || it.protocol == "http")
+    }
+    if (need.isEmpty()) return
+    val pool = Executors.newFixedThreadPool(6)
+    try {
+        val tasks = need.map { f ->
+            Callable<Unit> {
+                val s = probeSize(f)
+                if (s > 0) { f.size = s; f.approx = false }
+            }
+        }
+        pool.invokeAll(tasks, 20, TimeUnit.SECONDS)
+    } finally {
+        pool.shutdownNow()
+    }
+}
+
+private fun toOption(p: Pick): QualityOption {
+    val vs = p.video.size
+    val asz = p.audio?.size ?: 0L
+    val total = if (vs > 0) vs + asz else 0L
+    val approx = p.video.approx || p.audio?.approx == true || (p.audio != null && asz <= 0)
+    return QualityOption(
+        height = p.height,
+        title = p.title,
+        fps = p.video.fps,
+        sizeBytes = total,
+        approx = approx,
+        videoUrl = p.video.url,
+        audioUrl = p.audio?.url,
+        noAudio = p.audio == null && !p.video.hasAudio && !p.video.audioOnly,
+        streamable = p.video.streamable && (p.audio?.streamable ?: true),
+        downloadFormat = p.audio?.let { "${p.video.id}+${it.id}" } ?: p.video.id
+    )
+}
+
+private fun formatSize(bytes: Long): String {
+    val kb = 1024.0
+    val mb = kb * 1024
+    val gb = mb * 1024
+    return when {
+        bytes >= gb -> String.format(Locale.US, "%.2f GB", bytes / gb)
+        bytes >= mb -> String.format(Locale.US, "%.1f MB", bytes / mb)
+        else -> String.format(Locale.US, "%.0f KB", bytes / kb)
     }
 }

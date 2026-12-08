@@ -21,3 +21,11 @@ The selected resolution is a ceiling, not a guarantee that the source has that e
 - The app still includes the original WebView player and audio/video synchronization controls.
 - This source archive has not been built in this environment because Android Gradle tooling is not installed here. GitHub Actions is expected to perform the build; fix any compiler/API issues reported by Actions before installing the APK.
 - Facebook extraction is not guaranteed. Test with a public video you own or have permission to save; Facebook may change its page protections at any time.
+
+## تحديث: الجودات والأحجام
+
+- بعد لصق/فتح/مشاركة رابط، التطبيق بيجيب قايمة الجودات المتاحة فعلاً للفيديو **بحجم كل جودة** (علامة `~` معناها حجم تقريبي). زر 🔄 بيجيبها تاني للرابط الحالي.
+- الجودة المختارة بتتنفذ **بالظبط**: التنزيل بيستخدم رقم الفورمات نفسه، والتشغيل بيستخدم رابط الفورمات نفسه (مفيش رجوع تلقائي لجودة تانية).
+- لو الجودة صورة منفصلة عن الصوت (زي يوتيوب) بيتشغّل المساران مع بعض ومتزامنين، وتظبيط التأخير بيشتغل برضه.
+- روابط البث بتنتهي بعد كام ساعة؛ لو التشغيل فشل اضغط 🔄 وجرّب تاني.
+- الشريط اللي فوق ليه زرار **▲ إخفاء الشريط**، ولما يتخفي بيفضل زرار صغير ▼ فوق على اليمين لإظهاره.

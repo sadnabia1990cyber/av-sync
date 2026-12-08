@@ -165,6 +165,8 @@
 
   /* ---------------- التطبيق ---------------- */
   function applyTo(video) {
+    // صفحة التشغيل المنفصل (صورة + صوت) بتزامن الصوت بنفسها
+    if (document.documentElement.hasAttribute("data-avsync-split")) return;
     if (value > 0) {
       const node = hookAudio(video);
       if (node) node.delayTime.value = value / 1000;

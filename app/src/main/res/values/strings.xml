@@ -19,7 +19,21 @@
     <string name="play_no_app">لا يوجد تطبيق لتشغيل ملفات MP4</string>
     <string name="quality_label">اختيار الجودة:</string>
     <string name="stream_extracting">جاري استخراج رابط البث المباشر...</string>
-    <string name="stream_ready">تم استخراج رابط البث. يتم تشغيل الفيديو داخل التطبيق بدون تنزيل.</string>
+    <string name="stream_ready">يتم التشغيل بجودة %1$s (رابط البث ظاهر في الخانة)</string>
+    <string name="stream_ready_split">يتم التشغيل بجودة %1$s — الصورة والصوت مساران منفصلان ومتزامنان</string>
+    <string name="stream_not_supported">هذه الجودة بث مجزّأ ولا تعمل بالتشغيل المباشر، استخدم زر التنزيل</string>
+    <string name="fetching_formats">جاري جلب الجودات المتاحة وأحجامها...</string>
+    <string name="formats_ready">تم العثور على %1$d جودة. اختر الجودة ثم اضغط تشغيل أو تنزيل</string>
+    <string name="no_formats">لم يتم العثور على جودات لهذا الرابط</string>
+    <string name="quality_placeholder">الصق رابطًا أو اضغط 🔄 لجلب الجودات</string>
+    <string name="size_unknown">حجم غير معروف</string>
+    <string name="no_audio">بدون صوت</string>
+    <string name="busy_wait">المحرك مشغول، استنى لحظة</string>
+    <string name="refresh_formats">تحديث الجودات</string>
+    <string name="refresh_icon" translatable="false">🔄</string>
+    <string name="hide_top">▲ إخفاء الشريط</string>
+    <string name="show_top">إظهار الشريط</string>
+    <string name="show_top_icon" translatable="false">▼</string>
     <string name="download_ready">الصق رابط فيديو تملكه أو لديك إذن بتنزيله</string>
     <string name="engine_starting">جاري تجهيز محرك التنزيل...</string>
     <string name="engine_ready">محرك التنزيل جاهز على الهاتف</string>
@@ -30,11 +44,4 @@
     <string name="download_done">اكتمل التنزيل: %1$s</string>
     <string name="download_error">تعذر التنزيل: %1$s</string>
     <string name="download_no_storage">تعذر الوصول إلى مجلد التنزيلات</string>
-    <string-array name="quality_options">
-        <item>360p</item>
-        <item>480p</item>
-        <item>720p</item>
-        <item>1080p</item>
-        <item>أفضل جودة</item>
-    </string-array>
 </resources>
