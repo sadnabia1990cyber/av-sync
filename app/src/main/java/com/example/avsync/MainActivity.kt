@@ -5,6 +5,15 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.app.DownloadManager
+import android.net.Uri
+import android.os.Environment
+import android.widget.ArrayAdapter
+import android.widget.Spinner
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URLEncoder
+import java.net.URL
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.KeyEvent
@@ -34,6 +43,7 @@ class MainActivity : AppCompatActivity() {
         private const val PREFS = "avsync"
         private const val KEY_VALUE = "value"
         private const val KEY_PANEL = "panel_visible"
+        private const val KEY_SERVICE_URL = "service_url"
         private const val SPLASH_MS = 5000L
     }
 
@@ -48,6 +58,22 @@ class MainActivity : AppCompatActivity() {
     private lateinit var splash: View
     private lateinit var prefs: SharedPreferences
     private lateinit var jsSource: String
+    private lateinit var serviceUrlInput: EditText
+    private lateinit var qualitySpinner: Spinner
+    private lateinit var extractStatus: TextView
+    private lateinit var extractButton: Button
+    private lateinit var downloadButton: Button
+    private lateinit var playExtractedButton: Button
+    private var extractedFormats: List<VideoFormat> = emptyList()
+
+    private data class VideoFormat(
+        val formatId: String,
+        val height: Int,
+        val ext: String,
+        val directUrl: String
+    ) {
+        override fun toString(): String = "${height}p · ${ext.uppercase()}"
+    }
 
     private var customView: View? = null
     private var customCallback: WebChromeClient.CustomViewCallback? = null
@@ -67,6 +93,13 @@ class MainActivity : AppCompatActivity() {
         root = findViewById(R.id.root)
         webView = findViewById(R.id.webView)
         urlInput = findViewById(R.id.urlInput)
+        serviceUrlInput = findViewById(R.id.serviceUrlInput)
+        serviceUrlInput.setText(prefs.getString(KEY_SERVICE_URL, "http://10.0.2.2:8000"))
+        qualitySpinner = findViewById(R.id.qualitySpinner)
+        extractStatus = findViewById(R.id.extractStatus)
+        extractButton = findViewById(R.id.extractButton)
+        downloadButton = findViewById(R.id.downloadButton)
+        playExtractedButton = findViewById(R.id.playExtractedButton)
         seek = findViewById(R.id.seek)
         valueText = findViewById(R.id.valueText)
         modeText = findViewById(R.id.modeText)
@@ -114,6 +147,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        prefs.edit().putString(KEY_SERVICE_URL, serviceUrlInput.text.toString().trim()).apply()
         super.onPause()
         webView.onPause()
     }
@@ -241,6 +275,9 @@ class MainActivity : AppCompatActivity() {
     private fun setupControls() {
         findViewById<Button>(R.id.goButton).setOnClickListener { loadFromInput() }
         findViewById<Button>(R.id.pasteButton).setOnClickListener { pasteAndGo() }
+        extractButton.setOnClickListener { extractVideoFormats() }
+        downloadButton.setOnClickListener { downloadSelectedFormat() }
+        playExtractedButton.setOnClickListener { playSelectedFormat() }
         urlInput.setOnEditorActionListener { _, actionId, event ->
             if (actionId == EditorInfo.IME_ACTION_GO ||
                 (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
@@ -267,6 +304,113 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.p1000).setOnClickListener { setValue(value + 1000) }
         findViewById<Button>(R.id.p5000).setOnClickListener { setValue(value + 5000) }
         findViewById<Button>(R.id.resetButton).setOnClickListener { setValue(0) }
+    }
+
+    /* ---------------- استخراج وتشغيل وتنزيل الفيديو ---------------- */
+
+    private fun normalizedServiceUrl(): String {
+        return serviceUrlInput.text.toString().trim().trimEnd('/')
+    }
+
+    private fun encoded(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    private fun currentVideoUrl(): String {
+        return urlInput.text.toString().trim()
+    }
+
+    private fun extractVideoFormats() {
+        val videoUrl = currentVideoUrl()
+        val service = normalizedServiceUrl()
+        if (videoUrl.isBlank()) {
+            Toast.makeText(this, "الصق رابط الفيديو أولاً", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (service.isBlank()) {
+            Toast.makeText(this, "أدخل عنوان خدمة الاستخراج", Toast.LENGTH_SHORT).show()
+            return
+        }
+        extractButton.isEnabled = false
+        extractStatus.text = "جارٍ فحص الرابط واستخراج الجودات..."
+        Thread {
+            try {
+                val connection = URL("$service/extract?url=${encoded(videoUrl)}")
+                    .openConnection() as HttpURLConnection
+                connection.requestMethod = "GET"
+                connection.connectTimeout = 15000
+                connection.readTimeout = 30000
+                val code = connection.responseCode
+                val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                    .bufferedReader().use { it.readText() }
+                connection.disconnect()
+                if (code !in 200..299) {
+                    val message = try { JSONObject(body).optString("detail", "تعذر استخراج الفيديو") }
+                    catch (_: Exception) { "تعذر استخراج الفيديو ($code)" }
+                    throw IllegalStateException(message)
+                }
+                val json = JSONObject(body)
+                val array = json.getJSONArray("formats")
+                val formats = ArrayList<VideoFormat>()
+                for (i in 0 until array.length()) {
+                    val item = array.getJSONObject(i)
+                    formats.add(VideoFormat(
+                        item.getString("format_id"),
+                        item.optInt("height"),
+                        item.optString("ext", "mp4"),
+                        item.getString("url")
+                    ))
+                }
+                runOnUiThread {
+                    extractedFormats = formats.sortedByDescending { it.height }
+                    val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, extractedFormats)
+                    adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                    qualitySpinner.adapter = adapter
+                    extractStatus.text = if (formats.isEmpty()) "لم يتم العثور على جودات قابلة للتشغيل" else "تم العثور على ${formats.size} جودة. اختر الجودة المناسبة."
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    extractedFormats = emptyList()
+                    extractStatus.text = e.message ?: "فشل استخراج الرابط"
+                    Toast.makeText(this, extractStatus.text, Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                runOnUiThread { extractButton.isEnabled = true }
+            }
+        }.start()
+    }
+
+    private fun selectedFormat(): VideoFormat? {
+        if (extractedFormats.isEmpty() || qualitySpinner.selectedItemPosition !in extractedFormats.indices) {
+            Toast.makeText(this, "استخرج الجودات أولاً", Toast.LENGTH_SHORT).show()
+            return null
+        }
+        return extractedFormats[qualitySpinner.selectedItemPosition]
+    }
+
+    private fun playSelectedFormat() {
+        val format = selectedFormat() ?: return
+        // هذه روابط بصوت وصورة معاً (muxed)، ويمكن تشغيلها مباشرة في WebView.
+        webView.loadUrl(format.directUrl)
+    }
+
+    private fun downloadSelectedFormat() {
+        val format = selectedFormat() ?: return
+        val service = normalizedServiceUrl()
+        val videoUrl = currentVideoUrl()
+        if (service.isBlank() || videoUrl.isBlank()) return
+        try {
+            val endpoint = "$service/download?url=${encoded(videoUrl)}&height=${format.height}"
+            val request = DownloadManager.Request(Uri.parse(endpoint))
+                .setTitle("AV Sync Player - ${format.height}p")
+                .setDescription("جارٍ تجهيز فيديو MP4")
+                .setMimeType("video/mp4")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "AVSync_${System.currentTimeMillis()}_${format.height}p.mp4")
+            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            manager.enqueue(request)
+            extractStatus.text = "بدأ التنزيل. سيظهر إشعار عند اكتمال ملف MP4."
+        } catch (e: Exception) {
+            Toast.makeText(this, e.message ?: "تعذر بدء التنزيل", Toast.LENGTH_LONG).show()
+        }
     }
 
     // شاشة "تم صنع التطبيق بواسطة..." لمدة 5 ثواني عند فتح التطبيق
