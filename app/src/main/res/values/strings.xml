@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AV Sync Player</string>
     <string name="url_hint">الصق رابط الفيديو هنا</string>
@@ -12,4 +13,5 @@
     <string name="splash_author" translatable="false">Mohamed Elsayed</string>
     <string name="paste">لصق</string>
     <string name="no_link">مفيش رابط في الحافظة. انسخ رابط الفيديو الأول</string>
+    <string name="choose_quality">اختر الجودة</string>
 </resources>
