@@ -515,39 +515,29 @@ class MainActivity : AppCompatActivity() {
         .replace("<", "&lt;")
         .replace(">", "&gt;")
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun playDirectStreamInWebView(streamUrl: String) {
-        val safeUrl = htmlEscape(streamUrl)
-        val html = """
-            <!doctype html>
-            <html lang="ar">
-            <head>
-              <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-              <meta charset="utf-8">
-              <style>
-                html,body{margin:0;width:100%;height:100%;background:#000;color:#fff}
-                body{display:flex;align-items:center;justify-content:center}
-                video{width:100%;height:100%;max-height:100%;background:#000;object-fit:contain}
-              </style>
-            </head>
-            <body>
-              <video controls autoplay playsinline webkit-playsinline>
-                <source src="$safeUrl">
-                متصفح جهازك لا يدعم تشغيل هذا الفيديو.
-              </video>
-            </body>
-            </html>
-        """.trimIndent()
-        webView.loadDataWithBaseURL(streamUrl, html, "text/html", "UTF-8", null)
-    }
+    private fun jsString(s: String): String = "'" + s
+        .replace("\\", "\\\\")
+        .replace("'", "\\'")
+        .replace("\n", "") + "'"
 
-    // جودات الصورة فيها منفصلة عن الصوت (زي يوتيوب): نشغّل المسارين مع بعض ونزامنهم.
-    // التأخير (avsync) هنا بيتطبق بتحريك وقت الصوت نفسه، فمفيش حاجة تانية بتتدخل.
+    private fun playDirectStreamInWebView(streamUrl: String) = playSyncPage(streamUrl, null)
+
+    private fun playSplitStreamInWebView(videoUrl: String, audioUrl: String) =
+        playSyncPage(videoUrl, audioUrl)
+
+    // مشغّل واحد لكل الحالات. تأخير الصورة/الصوت بيتم بتحريك وقت عنصر الصوت نفسه
+    // (من غير ما نلتقط فريمات ونرسمها، وده اللي كان بيعمل التقطيع).
+    //  - audioUrl == null: الفيديو فيه صوت جواه. من غير تأخير بيشتغل عادي،
+    //    ومع أي تأخير بنشغّل الصوت من عنصر تاني على نفس الرابط ونكتم صوت الفيديو.
+    //  - audioUrl != null: الصورة والصوت مساران منفصلان ومتزامنان دايمًا.
     @SuppressLint("SetJavaScriptEnabled")
-    private fun playSplitStreamInWebView(videoUrl: String, audioUrl: String) {
+    private fun playSyncPage(videoUrl: String, audioUrl: String?) {
         val safeVideo = htmlEscape(videoUrl)
-        val safeAudio = htmlEscape(audioUrl)
+        val jsVideo = jsString(videoUrl)
+        val jsAudio = jsString(audioUrl ?: videoUrl)
+        val same = audioUrl == null
         val initial = value
+        val startMuted = if (!same || initial != 0) "muted" else ""
         val html = """
             <!doctype html>
             <html lang="ar" data-avsync-split="1">
@@ -563,21 +553,34 @@ class MainActivity : AppCompatActivity() {
               </style>
             </head>
             <body>
-              <video id="v" controls autoplay muted playsinline webkit-playsinline src="$safeVideo"></video>
-              <audio id="a" preload="auto" src="$safeAudio"></audio>
+              <video id="v" controls autoplay $startMuted playsinline webkit-playsinline src="$safeVideo"></video>
+              <audio id="a" preload="auto"></audio>
               <div id="msg"></div>
               <script>
               (function () {
                 var v = document.getElementById('v');
                 var a = document.getElementById('a');
                 var msg = document.getElementById('msg');
-                var off = $initial / 1000;
+                var aUrl = $jsAudio;
+                var same = $same;
+                var off = $initial / 1000;   // موجب = تأخير الصوت | سالب = تأخير الصورة
                 function say(t) { msg.textContent = t || ''; msg.style.display = t ? 'block' : 'none'; }
+                function useA() { return !same || off !== 0; }
                 function tgt() { return v.currentTime - off; }
                 function ok(t) { return t >= 0 && (!isFinite(a.duration) || t <= a.duration - 0.05); }
                 function play(el) { try { var p = el.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
                 function seekA(t) { try { a.currentTime = t; } catch (e) {} }
+                function mode() {
+                  if (useA()) {
+                    v.muted = true;
+                    if (!a.getAttribute('src')) { a.src = aUrl; a.load(); }
+                  } else {
+                    if (a.getAttribute('src')) { a.pause(); a.removeAttribute('src'); a.load(); }
+                    v.muted = false;
+                  }
+                }
                 function align() {
+                  if (!useA()) return;
                   var t = tgt();
                   if (!ok(t)) { if (!a.paused) a.pause(); return; }
                   seekA(t);
@@ -591,19 +594,23 @@ class MainActivity : AppCompatActivity() {
                 v.addEventListener('waiting', function () { a.pause(); });
                 v.addEventListener('ended', function () { a.pause(); });
                 v.addEventListener('ratechange', function () { a.playbackRate = v.playbackRate; });
-                v.addEventListener('volumechange', function () { if (!v.muted) v.muted = true; a.volume = v.volume; });
-                v.addEventListener('error', function () { say('تعذر تشغيل الصورة: الرابط منتهي أو غير مدعوم'); });
-                a.addEventListener('error', function () { say('تعذر تشغيل الصوت: الرابط منتهي أو غير مدعوم'); });
+                v.addEventListener('volumechange', function () {
+                  if (useA() && !v.muted) v.muted = true;
+                  a.volume = v.volume;
+                });
+                v.addEventListener('error', function () { say('تعذر تشغيل الفيديو: الرابط منتهي أو غير مدعوم'); });
+                a.addEventListener('error', function () { if (useA()) say('تعذر تشغيل الصوت: الرابط منتهي أو غير مدعوم'); });
+                a.addEventListener('loadedmetadata', align);
                 setInterval(function () {
-                  if (v.paused || v.ended || v.readyState < 3) return;
+                  if (!useA() || v.paused || v.ended || v.readyState < 3) return;
                   var t = tgt();
                   if (!ok(t)) { if (!a.paused) a.pause(); return; }
                   if (a.seeking) return;
                   if (a.paused) { seekA(t); play(a); return; }
                   if (a.readyState >= 2 && Math.abs(a.currentTime - t) > 0.3) seekA(t);
                 }, 400);
-                // موجب = تأخير الصوت | سالب = تأخير الصورة
-                window.__avSetValue = function (ms) { off = (Number(ms) || 0) / 1000; align(); };
+                window.__avSetValue = function (ms) { off = (Number(ms) || 0) / 1000; mode(); align(); };
+                mode();
               })();
               </script>
             </body>
