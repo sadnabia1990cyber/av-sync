@@ -795,7 +795,6 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun playSyncPage(videoUrl: String, audioUrl: String?) {
         val safeVideo = htmlEscape(videoUrl)
-        val jsVideo = jsString(videoUrl)
         val jsAudio = jsString(audioUrl ?: videoUrl)
         val same = audioUrl == null
         val initial = value
