@@ -6,7 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.content.SharedPreferences
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.InputType
+import android.text.TextUtils
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
@@ -22,12 +28,17 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.WindowCompat
 import androidx.core.content.FileProvider
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -50,6 +61,8 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_VALUE = "value"
         private const val KEY_PANEL = "panel_visible"
         private const val KEY_TOP = "top_visible"
+        private const val KEY_BG = "theme_bg"
+        private const val KEY_ACCENT = "theme_accent"
         private const val SPLASH_MS = 5000L
     }
 
@@ -86,6 +99,9 @@ class MainActivity : AppCompatActivity() {
     // رابط اتطلب قبل ما المحرك يجهز
     private var pendingFetchUrl: String? = null
 
+    private lateinit var colors: ThemeColors
+    private var currentLabels: List<String> = emptyList()
+
     private var customView: View? = null
     private var customCallback: WebChromeClient.CustomViewCallback? = null
 
@@ -99,6 +115,10 @@ class MainActivity : AppCompatActivity() {
 
         prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         value = prefs.getInt(KEY_VALUE, 0).coerceIn(MIN, MAX)
+        colors = ThemeColors.from(
+            prefs.getInt(KEY_BG, ThemeColors.DEFAULT_BG),
+            prefs.getInt(KEY_ACCENT, ThemeColors.DEFAULT_ACCENT)
+        )
         jsSource = assets.open("avsync.js").bufferedReader().use { it.readText() }
 
         root = findViewById(R.id.root)
@@ -129,6 +149,8 @@ class MainActivity : AppCompatActivity() {
         showQualityPlaceholder()
         hideTopButton.setOnClickListener { setTopVisible(false) }
         showTopButton.setOnClickListener { setTopVisible(true) }
+        findViewById<View>(R.id.themeButton).setOnClickListener { showThemeDialog() }
+        applyTheme()
         toggleButton.setOnClickListener {
             setPanelVisible(panel.visibility != View.VISIBLE)
         }
@@ -359,6 +381,225 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    /* ---------------- المظهر والألوان ---------------- */
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    private fun dpf(v: Int): Float = v * resources.displayMetrics.density
+
+    private fun applyColors(bg: Int, accent: Int) {
+        colors = ThemeColors.from(bg, accent)
+        prefs.edit().putInt(KEY_BG, colors.bg).putInt(KEY_ACCENT, colors.accent).apply()
+        applyTheme()
+    }
+
+    private fun applyTheme() {
+        val c = colors
+        val pill = dpf(24)
+        val rip = ColorUtils.setAlphaComponent(c.accent, 70)
+
+        window.statusBarColor = c.bg
+        window.navigationBarColor = c.bg
+        val ctl = WindowCompat.getInsetsController(window, window.decorView)
+        ctl.isAppearanceLightStatusBars = !c.dark
+        ctl.isAppearanceLightNavigationBars = !c.dark
+
+        findViewById<View>(R.id.content).setBackgroundColor(c.bg)
+
+        val r = dpf(22)
+        topBar.background = GradientDrawable().apply {
+            setColor(c.surface)
+            cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
+        }
+        panel.background = GradientDrawable().apply {
+            setColor(c.surface)
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
+
+        fun fill(v: TextView, bg: Int, fg: Int) {
+            v.background = rippleOf(shapeOf(bg, pill), rip)
+            v.setTextColor(fg)
+        }
+        fun outline(v: TextView, stroke: Int, fg: Int) {
+            v.background = rippleOf(shapeOf(Color.TRANSPARENT, pill, stroke, dp(2)), rip)
+            v.setTextColor(fg)
+        }
+        fun flat(v: TextView, fg: Int) {
+            v.background = rippleOf(shapeOf(Color.TRANSPARENT, pill), rip)
+            v.setTextColor(fg)
+        }
+
+        urlInput.background = shapeOf(c.chip, pill)
+        urlInput.setTextColor(c.text)
+        urlInput.setHintTextColor(c.muted)
+        fill(findViewById(R.id.pasteButton), c.chip, c.accent)
+        fill(findViewById(R.id.goButton), c.accent, c.onAccent)
+
+        findViewById<View>(R.id.qualityBox).background = shapeOf(c.chip, pill)
+        findViewById<TextView>(R.id.qualityArrow).setTextColor(c.muted)
+        qualitySpinner.setPopupBackgroundDrawable(shapeOf(c.surface, dpf(14), c.chip, dp(1)))
+        fill(refreshButton, c.chip, c.accent)
+
+        fill(playButton, c.accent, c.onAccent)
+        outline(downloadButton, c.accent, c.accent)
+        downloadStatus.setTextColor(c.muted)
+
+        flat(findViewById(R.id.themeButton), c.muted)
+        flat(hideTopButton, c.muted)
+        toggleButton.background = rippleOf(shapeOf(c.surface, 0f), rip)
+        toggleButton.setTextColor(c.muted)
+
+        valueText.setTextColor(c.text)
+        modeText.setTextColor(c.muted)
+        seek.progressTintList = ColorStateList.valueOf(c.accent)
+        seek.thumbTintList = ColorStateList.valueOf(c.accent)
+        seek.progressBackgroundTintList = ColorStateList.valueOf(ColorUtils.setAlphaComponent(c.muted, 110))
+        for (id in listOf(R.id.m500, R.id.m100, R.id.p100, R.id.p500, R.id.m5000, R.id.m1000, R.id.p1000, R.id.p5000)) {
+            fill(findViewById(id), c.chip, c.accent)
+        }
+        outline(findViewById(R.id.resetButton), ColorUtils.setAlphaComponent(c.muted, 140), c.muted)
+
+        showTopButton.background = shapeOf(ColorUtils.setAlphaComponent(c.accent, 0xE0), 1000f)
+        (showTopButton as TextView).setTextColor(c.onAccent)
+
+        // إعادة بناء قايمة الجودات بألوانها الجديدة مع الحفاظ على الاختيار
+        val sel = qualitySpinner.selectedItemPosition
+        if (currentLabels.isNotEmpty()) {
+            setSpinnerItems(currentLabels)
+            if (sel in currentLabels.indices) qualitySpinner.setSelection(sel)
+        }
+    }
+
+    private fun hexOf(color: Int): String = String.format(Locale.US, "#%06X", color and 0xFFFFFF)
+
+    private fun parseHex(raw: String): Int? = try {
+        val t = raw.trim()
+        Color.parseColor(if (t.startsWith("#")) t else "#$t") or 0xFF000000.toInt()
+    } catch (e: IllegalArgumentException) {
+        null
+    }
+
+    private fun swatchRow(list: List<Int>, selected: Int, onPick: (Int) -> Unit): View {
+        val c = colors
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (color in list) {
+            val isSel = (color or 0xFF000000.toInt()) == selected
+            val sw = View(this)
+            sw.layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(10) }
+            sw.background = if (isSel) shapeOf(color, 1000f, c.text, dp(3))
+            else shapeOf(color, 1000f, ColorUtils.setAlphaComponent(c.muted, 120), dp(1))
+            sw.setOnClickListener { onPick(color) }
+            row.addView(sw)
+        }
+        return HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row)
+        }
+    }
+
+    private fun showThemeDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(12))
+        }
+        val dialog = AlertDialog.Builder(this).setView(box).create()
+        renderThemeDialog(box, dialog)
+        dialog.show()
+    }
+
+    private fun renderThemeDialog(box: LinearLayout, dialog: AlertDialog) {
+        val c = colors
+        box.removeAllViews()
+        dialog.window?.setBackgroundDrawable(shapeOf(c.surface, dpf(24)))
+
+        fun label(t: String) = TextView(this).apply {
+            text = t
+            setTextColor(c.muted)
+            textSize = 12f
+            setPadding(0, dp(14), 0, dp(8))
+        }
+        fun hexField(color: Int, hint: String) = EditText(this).apply {
+            setText(hexOf(color))
+            this.hint = hint
+            setTextColor(c.text)
+            setHintTextColor(c.muted)
+            textSize = 13f
+            maxLines = 1
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            background = shapeOf(c.chip, dpf(20))
+            setPadding(dp(14), 0, dp(14), 0)
+        }
+        fun button(text: String, filled: Boolean, onClick: () -> Unit) = Button(this).apply {
+            this.text = text
+            isAllCaps = false
+            stateListAnimator = null
+            minHeight = 0
+            minimumHeight = 0
+            minWidth = 0
+            textSize = 14f
+            if (filled) {
+                background = shapeOf(c.accent, dpf(22))
+                setTextColor(c.onAccent)
+            } else {
+                background = shapeOf(Color.TRANSPARENT, dpf(22), ColorUtils.setAlphaComponent(c.muted, 140), dp(1))
+                setTextColor(c.text)
+            }
+            setOnClickListener { onClick() }
+        }
+
+        box.addView(TextView(this).apply {
+            setText(R.string.theme_title)
+            setTextColor(c.text)
+            textSize = 18f
+            setTypeface(typeface, Typeface.BOLD)
+        })
+
+        box.addView(label(getString(R.string.theme_accent)))
+        box.addView(swatchRow(Palette.accents, c.accent) {
+            applyColors(c.bg, it)
+            renderThemeDialog(box, dialog)
+        })
+
+        box.addView(label(getString(R.string.theme_background)))
+        box.addView(swatchRow(Palette.backgrounds, c.bg) {
+            applyColors(it, c.accent)
+            renderThemeDialog(box, dialog)
+        })
+
+        box.addView(label(getString(R.string.theme_custom)))
+        val accentHex = hexField(c.accent, "#7C5CFF")
+        val bgHex = hexField(c.bg, "#0F0F14")
+        val hexRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        hexRow.addView(accentHex, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
+        hexRow.addView(bgHex, LinearLayout.LayoutParams(0, dp(42), 1f))
+        box.addView(hexRow)
+
+        val applyBtn = button(getString(R.string.theme_apply), true) {
+            val a = parseHex(accentHex.text.toString())
+            val b = parseHex(bgHex.text.toString())
+            if (a == null || b == null) {
+                Toast.makeText(this, R.string.theme_bad_hex, Toast.LENGTH_SHORT).show()
+            } else {
+                applyColors(b, a)
+                renderThemeDialog(box, dialog)
+            }
+        }
+        box.addView(applyBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
+        ).apply { topMargin = dp(12) })
+
+        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        bottom.addView(button(getString(R.string.theme_reset), false) {
+            applyColors(ThemeColors.DEFAULT_BG, ThemeColors.DEFAULT_ACCENT)
+            renderThemeDialog(box, dialog)
+        }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+        bottom.addView(button(getString(R.string.theme_done), false) { dialog.dismiss() },
+            LinearLayout.LayoutParams(0, dp(44), 1f))
+        box.addView(bottom, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
+    }
+
     /* ---------------- الجودات والأحجام ---------------- */
 
     // الرابط الأصلي الحقيقي (لو الخانة فيها رابط البث المستخرج نرجع للأصلي)
@@ -368,13 +609,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setBusy(busy: Boolean) {
-        playButton.isEnabled = !busy
-        downloadButton.isEnabled = !busy
-        refreshButton.isEnabled = !busy
+        for (b in listOf(playButton, downloadButton, refreshButton)) {
+            b.isEnabled = !busy
+            b.alpha = if (busy) 0.45f else 1f
+        }
     }
 
     private fun setSpinnerItems(items: List<String>) {
-        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, items)
+        currentLabels = items
+        val c = colors
+        val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = super.getView(position, convertView, parent) as TextView
+                v.setTextColor(c.text)
+                v.textSize = 14f
+                v.maxLines = 1
+                v.ellipsize = TextUtils.TruncateAt.END
+                return v
+            }
+
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = super.getDropDownView(position, convertView, parent) as TextView
+                v.setTextColor(c.text)
+                v.textSize = 14f
+                v.setBackgroundColor(Color.TRANSPARENT)
+                v.setPadding(dp(16), dp(12), dp(16), dp(12))
+                return v
+            }
+        }
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         qualitySpinner.adapter = adapter
     }

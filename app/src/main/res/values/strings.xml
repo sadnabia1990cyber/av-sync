@@ -13,11 +13,10 @@
     <string name="paste">لصق</string>
     <string name="no_link">مفيش رابط في الحافظة. انسخ رابط الفيديو الأول</string>
     <string name="download">تنزيل MP4</string>
-    <string name="play_mp4">تشغيل</string>
+    <string name="play_mp4">▶  تشغيل</string>
     <string name="choose_quality">اختيار الجودة</string>
     <string name="play_not_found">لم يتم العثور على ملف MP4 بعد التنزيل</string>
     <string name="play_no_app">لا يوجد تطبيق لتشغيل ملفات MP4</string>
-    <string name="quality_label">اختيار الجودة:</string>
     <string name="stream_extracting">جاري استخراج رابط البث المباشر...</string>
     <string name="stream_ready">يتم التشغيل بجودة %1$s (رابط البث ظاهر في الخانة)</string>
     <string name="stream_ready_split">يتم التشغيل بجودة %1$s — الصورة والصوت مساران منفصلان ومتزامنان</string>
@@ -25,12 +24,12 @@
     <string name="fetching_formats">جاري جلب الجودات المتاحة وأحجامها...</string>
     <string name="formats_ready">تم العثور على %1$d جودة. اختر الجودة ثم اضغط تشغيل أو تنزيل</string>
     <string name="no_formats">لم يتم العثور على جودات لهذا الرابط</string>
-    <string name="quality_placeholder">الصق رابطًا أو اضغط 🔄 لجلب الجودات</string>
+    <string name="quality_placeholder">الصق رابطًا أو اضغط ↻ لجلب الجودات</string>
     <string name="size_unknown">حجم غير معروف</string>
     <string name="no_audio">بدون صوت</string>
     <string name="busy_wait">المحرك مشغول، استنى لحظة</string>
     <string name="refresh_formats">تحديث الجودات</string>
-    <string name="refresh_icon" translatable="false">🔄</string>
+    <string name="refresh_icon" translatable="false">↻</string>
     <string name="hide_top">▲ إخفاء الشريط</string>
     <string name="show_top">إظهار الشريط</string>
     <string name="show_top_icon" translatable="false">▼</string>
@@ -44,4 +43,13 @@
     <string name="download_done">اكتمل التنزيل: %1$s</string>
     <string name="download_error">تعذر التنزيل: %1$s</string>
     <string name="download_no_storage">تعذر الوصول إلى مجلد التنزيلات</string>
+    <string name="theme_icon" translatable="false">🎨</string>
+    <string name="theme_title">تخصيص الألوان</string>
+    <string name="theme_accent">لون التطبيق</string>
+    <string name="theme_background">الخلفية</string>
+    <string name="theme_custom">ألوان مخصصة (HEX)</string>
+    <string name="theme_apply">تطبيق</string>
+    <string name="theme_reset">الألوان الأصلية</string>
+    <string name="theme_done">تم</string>
+    <string name="theme_bad_hex">كود اللون غير صحيح، مثال: #7C5CFF</string>
 </resources>
